@@ -11,7 +11,7 @@
   header{background:var(--brand);color:#fff;padding:18px 20px} header h1{margin:0;font-size:28px;letter-spacing:1px}
   header p{margin:4px 0 0;opacity:.9} main{max-width:880px;margin:0 auto;padding:20px 16px 48px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin:16px 0;box-shadow:0 2px 10px rgba(0,0,0,.04)}
-  label{display:block;font-weight:600;margin:14px 0 6px} input,textarea{width:100%;padding:13px;border:1px solid #c9c4b8;border-radius:10px;font-size:17px;background:#fff}
+  label{display:block;font-weight:600;margin:14px 0 6px} input,textarea,select{width:100%;padding:13px;border:1px solid #c9c4b8;border-radius:10px;font-size:17px;background:#fff}
   textarea{min-height:76px;resize:vertical} button{background:var(--brand);color:#fff;border:0;border-radius:12px;padding:14px 20px;font-size:17px;font-weight:700;cursor:pointer;margin-top:16px}
   button.secundario{background:var(--brand2);color:var(--brand)} button:disabled{opacity:.55;cursor:wait}
   .topo{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.topo button{margin:0}
@@ -65,6 +65,40 @@
         <span class="muted" id="nova-pessoa-msg"></span>
       </form>
     </div>
+
+    <div class="card">
+      <h2>📅 Consultas e escala de acompanhantes</h2>
+      <div id="lista-consultas"></div>
+      <h3>Agendar consulta</h3>
+      <form id="form-consulta">
+        <label>Pessoa *</label><select name="pessoa_id" id="consulta-pessoa" required></select>
+        <label>Especialidade *</label><input name="especialidade" required placeholder="Ex.: Cardiologia">
+        <label>Médico(a)</label><input name="medico">
+        <label>Local</label><input name="local" placeholder="Clínica, hospital, endereço">
+        <label>Data e hora *</label><input name="data_hora" type="datetime-local" required>
+        <label>Quem leva e busca (escala)</label><input name="acompanhante" placeholder="Nome do familiar responsável">
+        <label>Preparo / levar</label><textarea name="preparo" placeholder="Ex.: jejum, exames anteriores, carteirinha"></textarea>
+        <button type="submit">Agendar consulta</button>
+        <span class="muted" id="consulta-msg"></span>
+      </form>
+    </div>
+    <div class="card">
+      <h2>🩺 Prontuário</h2>
+      <div id="lista-prontuario"></div>
+      <h3>Adicionar registro ao prontuário</h3>
+      <form id="form-prontuario">
+        <label>Pessoa *</label><select name="pessoa_id" id="prontuario-pessoa" required></select>
+        <label>Tipo</label><select name="tipo">
+          <option value="consulta">Consulta</option><option value="exame">Exame</option>
+          <option value="internacao">Internação</option><option value="cirurgia">Cirurgia</option>
+          <option value="observacao">Observação</option><option value="outro">Outro</option></select>
+        <label>Título *</label><input name="titulo" required placeholder="Ex.: Consulta com cardiologista">
+        <label>Data</label><input name="data_registro" type="date">
+        <label>Descrição</label><textarea name="descricao" placeholder="O que o médico disse, recomendações, resultados..."></textarea>
+        <button type="submit">Salvar no prontuário</button>
+        <span class="muted" id="prontuario-msg"></span>
+      </form>
+    </div>
     <div id="erro-app" class="erro oculto"></div>
   </section>
 </main>
@@ -114,6 +148,7 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
     if (error) { erro("erro-app", "Não consegui carregar os cadastros: " + error.message); return; }
     erro("erro-app", "");
     mostrar("vazio", !data.length);
+    pessoasCache = data; carregarFase2();
     $("lista").innerHTML = data.map((pessoa) => `
       <form class="card pessoa" data-id="${esc(pessoa.id)}">
         <h2>${esc(pessoa.nome)}</h2>
@@ -169,6 +204,80 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
     btn.disabled = false;
     $("nova-pessoa-msg").textContent = error ? "Erro: " + error.message : nome + " cadastrada ✓";
     if (!error) { $("novo-nome").value = ""; carregar(); }
+  });
+
+
+  let pessoasCache = [];
+  const nomePessoa = (id) => (pessoasCache.find(x => x.id === id) || {}).nome || "";
+  const fmtDataHora = (v) => new Date(v).toLocaleString("pt-BR", {dateStyle:"short", timeStyle:"short"});
+
+  async function carregarFase2() {
+    const opcoes = pessoasCache.map(p => `<option value="${esc(p.id)}">${esc(p.nome)}</option>`).join("");
+    $("consulta-pessoa").innerHTML = opcoes; $("prontuario-pessoa").innerHTML = opcoes;
+
+    const { data: consultas, error: ec } = await db.from("consultas").select("*").order("data_hora");
+    $("lista-consultas").innerHTML = ec
+      ? `<p class="muted">Rode o script da Fase 2 no Supabase para ativar as consultas. (${esc(ec.message)})</p>`
+      : (consultas.length ? consultas.map(c => `
+        <form class="card consulta" data-id="${esc(c.id)}" style="margin:10px 0">
+          <strong>${esc(nomePessoa(c.pessoa_id))} — ${esc(c.especialidade)}</strong>
+          <div class="muted">${fmtDataHora(c.data_hora)}${c.medico ? " · " + esc(c.medico) : ""}${c.local ? " · " + esc(c.local) : ""}</div>
+          <div>🚗 Acompanhante: <strong>${esc(c.acompanhante || "a definir")}</strong></div>
+          ${c.preparo ? `<div class="muted">Preparo: ${esc(c.preparo)}</div>` : ""}
+          <label>Status</label>
+          <select name="status">
+            ${["agendada","realizada","cancelada","faltou"].map(st => `<option ${st===c.status?"selected":""}>${st}</option>`).join("")}
+          </select>
+          <label>Relato pós-consulta (o que o médico disse)</label>
+          <textarea name="relato_pos_consulta">${esc(c.relato_pos_consulta)}</textarea>
+          <label>Recomendações</label>
+          <textarea name="recomendacoes">${esc(c.recomendacoes)}</textarea>
+          <label>Retorno em</label>
+          <input name="retorno_em" type="date" value="${esc(c.retorno_em || "")}">
+          <button type="submit">Salvar consulta</button> <span class="muted salvo"></span>
+        </form>`).join("")
+        : `<p class="muted">Nenhuma consulta agendada ainda.</p>`);
+    document.querySelectorAll("form.consulta").forEach(form => {
+      form.addEventListener("submit", async ev => {
+        ev.preventDefault();
+        const valores = { atualizado_em: new Date().toISOString() };
+        ["status","relato_pos_consulta","recomendacoes","retorno_em"].forEach(k => valores[k] = form.elements[k].value || null);
+        const { error } = await db.from("consultas").update(valores).eq("id", form.dataset.id);
+        form.querySelector(".salvo").textContent = error ? "Erro: " + error.message : "Salvo ✓";
+      });
+    });
+
+    const { data: regs, error: ep } = await db.from("prontuario_registros").select("*").order("data_registro", {ascending:false});
+    $("lista-prontuario").innerHTML = ep
+      ? `<p class="muted">Rode o script da Fase 2 no Supabase para ativar o prontuário.</p>`
+      : (regs.length ? regs.map(r => `
+        <div class="card" style="margin:10px 0">
+          <strong>${esc(nomePessoa(r.pessoa_id))} — ${esc(r.titulo)}</strong>
+          <div class="muted">${esc(r.tipo)} · ${esc((r.data_registro||"").split("-").reverse().join("/"))}</div>
+          ${r.descricao ? `<div>${esc(r.descricao)}</div>` : ""}
+        </div>`).join("")
+        : `<p class="muted">Nenhum registro ainda. O histórico médico vai aparecer aqui, do mais recente para o mais antigo.</p>`);
+  }
+
+  $("form-consulta").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const dados = Object.fromEntries(new FormData(ev.target).entries());
+    Object.keys(dados).forEach(k => { if (!dados[k]) dados[k] = null; });
+    dados.data_hora = new Date(dados.data_hora).toISOString();
+    dados.criado_por = perfil?.id;
+    const { error } = await db.from("consultas").insert([dados]);
+    $("consulta-msg").textContent = error ? "Erro: " + error.message : "Consulta agendada ✓";
+    if (!error) { ev.target.reset(); carregarFase2(); }
+  });
+
+  $("form-prontuario").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const dados = Object.fromEntries(new FormData(ev.target).entries());
+    Object.keys(dados).forEach(k => { if (!dados[k]) dados[k] = null; });
+    dados.criado_por = perfil?.id;
+    const { error } = await db.from("prontuario_registros").insert([dados]);
+    $("prontuario-msg").textContent = error ? "Erro: " + error.message : "Registro salvo ✓";
+    if (!error) { ev.target.reset(); carregarFase2(); }
   });
 
   db.auth.onAuthStateChange(() => carregar());
