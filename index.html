@@ -55,6 +55,16 @@
       <p>Ainda não há pessoas cadastradas. Toque abaixo para criar os cadastros iniciais da Leila e da Marcela; os detalhes você completa depois, com calma.</p>
       <button id="btn-criar" type="button">Criar cadastros da Leila e da Marcela</button>
     </div>
+    <div class="card">
+      <h2>Cadastrar outra pessoa que necessita de cuidados</h2>
+      <p class="muted">Informe o nome para criar o cadastro; os detalhes você completa no cartão dela, logo acima.</p>
+      <form id="form-nova-pessoa">
+        <label for="novo-nome">Nome da pessoa *</label>
+        <input id="novo-nome" required placeholder="Ex.: Maria">
+        <button type="submit">Adicionar pessoa</button>
+        <span class="muted" id="nova-pessoa-msg"></span>
+      </form>
+    </div>
     <div id="erro-app" class="erro oculto"></div>
   </section>
 </main>
@@ -148,6 +158,17 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
     ]);
     $("btn-criar").disabled = false;
     if (error) erro("erro-app", "Não consegui criar: " + error.message); else carregar();
+  });
+
+  $("form-nova-pessoa").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const nome = $("novo-nome").value.trim();
+    if (!nome) return;
+    const btn = ev.target.querySelector("button"); btn.disabled = true;
+    const { error } = await db.from("pessoas_cuidadas").insert([{ nome, criado_por: perfil?.id }]);
+    btn.disabled = false;
+    $("nova-pessoa-msg").textContent = error ? "Erro: " + error.message : nome + " cadastrada ✓";
+    if (!error) { $("novo-nome").value = ""; carregar(); }
   });
 
   db.auth.onAuthStateChange(() => carregar());
