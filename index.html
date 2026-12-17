@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>LEMA — Gestão Familiar de Cuidados</title>
+<style>
+  :root{--bg:#f6f4ef;--card:#fff;--ink:#24312b;--muted:#66736c;--brand:#2e7d5b;--brand2:#e7f2ec;--warn:#fff4e0;--danger:#b3261e;--line:#e2ded4}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--brand);color:#fff;padding:18px 20px} header h1{margin:0;font-size:28px;letter-spacing:1px}
+  header p{margin:4px 0 0;opacity:.9} main{max-width:880px;margin:0 auto;padding:20px 16px 48px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin:16px 0;box-shadow:0 2px 10px rgba(0,0,0,.04)}
+  label{display:block;font-weight:600;margin:14px 0 6px} input,textarea{width:100%;padding:13px;border:1px solid #c9c4b8;border-radius:10px;font-size:17px;background:#fff}
+  textarea{min-height:76px;resize:vertical} button{background:var(--brand);color:#fff;border:0;border-radius:12px;padding:14px 20px;font-size:17px;font-weight:700;cursor:pointer;margin-top:16px}
+  button.secundario{background:var(--brand2);color:var(--brand)} button:disabled{opacity:.55;cursor:wait}
+  .topo{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.topo button{margin:0}
+  .muted{color:var(--muted)} .erro{background:#fdecea;color:var(--danger);border-radius:10px;padding:12px;margin-top:14px}
+  .aviso{background:var(--warn);border-radius:10px;padding:14px;margin-top:14px} .oculto{display:none}
+  .pessoa h2{margin:0 0 4px;font-size:24px} .grade{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+  @media(max-width:640px){.grade{grid-template-columns:1fr} button{width:100%} .topo button{width:auto}}
+</style>
+</head>
+<body>
+<header><h1>LEMA</h1><p>LEila e MArcela — cuidados em família</p></header>
+<main>
+  <section id="config" class="card oculto">
+    <h2>Quase lá 🔧</h2>
+    <p>Falta conectar este site ao banco de dados. No Supabase, abra <strong>Project Settings → API</strong> e copie:</p>
+    <ol><li>a <strong>Project URL</strong>;</li><li>a chave pública <strong>anon / publishable</strong>.</li></ol>
+    <div class="aviso">Nunca cole aqui a chave <strong>service_role</strong>: ela é secreta.</div>
+  </section>
+
+  <section id="login" class="card oculto">
+    <h2>Entrar</h2>
+    <p class="muted">Acesso somente para familiares convidados.</p>
+    <form id="form-login">
+      <label for="email">E-mail</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="senha">Senha</label>
+      <input id="senha" type="password" autocomplete="current-password" required>
+      <button id="btn-entrar" type="submit">Entrar</button>
+      <div id="erro-login" class="erro oculto"></div>
+    </form>
+  </section>
+
+  <section id="app" class="oculto">
+    <div class="card topo">
+      <div><strong id="quem"></strong><div id="papel" class="muted"></div></div>
+      <button id="btn-sair" class="secundario" type="button">Sair</button>
+    </div>
+    <div id="lista"></div>
+    <div id="vazio" class="card oculto">
+      <h2>Primeiro cadastro</h2>
+      <p>Ainda não há pessoas cadastradas. Toque abaixo para criar os cadastros iniciais da Leila e da Marcela; os detalhes você completa depois, com calma.</p>
+      <button id="btn-criar" type="button">Criar cadastros da Leila e da Marcela</button>
+    </div>
+    <div id="erro-app" class="erro oculto"></div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+// Preencher com os dados públicos do projeto no Supabase (Project Settings → API).
+// A chave anon/publishable é pública por desenho; a proteção real é o login + RLS.
+// NUNCA colocar aqui a chave service_role.
+const SUPABASE_URL = "https://gzhosyrdxjuloqstontk.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_UjNJ6xTj-UwZqxKlAZdPSw_jXPAXG-k";
+
+const $ = (id) => document.getElementById(id);
+const mostrar = (id, sim) => $(id).classList.toggle("oculto", !sim);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+  mostrar("config", true);
+} else {
+  const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  let perfil = null;
+
+  const CAMPOS = [
+    ["data_nascimento", "Data de nascimento", "date"],
+    ["tipo_sanguineo", "Tipo sanguíneo", "text"],
+    ["plano_saude", "Plano de saúde", "text"],
+    ["numero_carteirinha", "Número da carteirinha", "text"],
+    ["diagnosticos", "Diagnósticos / condições", "textarea"],
+    ["alergias", "Alergias", "textarea"],
+    ["contatos_emergencia", "Contatos de emergência", "textarea"],
+    ["observacoes", "Observações", "textarea"],
+  ];
+
+  function erro(id, msg) { const e = $(id); e.textContent = msg || ""; mostrar(id, !!msg); }
+
+  async function carregar() {
+    const { data: { session } } = await db.auth.getSession();
+    if (!session) { mostrar("login", true); mostrar("app", false); return; }
+    mostrar("login", false); mostrar("app", true);
+
+    const { data: p } = await db.from("perfis").select("*").eq("id", session.user.id).single();
+    perfil = p;
+    $("quem").textContent = p ? "Olá, " + p.nome : session.user.email;
+    $("papel").textContent = p ? (p.papel === "administrador" ? "Administrador" : "Familiar") : "Perfil ainda não liberado pelo administrador";
+
+    const { data, error } = await db.from("pessoas_cuidadas").select("*").order("nome");
+    if (error) { erro("erro-app", "Não consegui carregar os cadastros: " + error.message); return; }
+    erro("erro-app", "");
+    mostrar("vazio", !data.length);
+    $("lista").innerHTML = data.map((pessoa) => `
+      <form class="card pessoa" data-id="${esc(pessoa.id)}">
+        <h2>${esc(pessoa.nome)}</h2>
+        <div class="muted">Complete ou atualize as informações e toque em salvar.</div>
+        <div class="grade">
+          ${CAMPOS.map(([campo, rotulo, tipo]) => tipo === "textarea"
+            ? `<div><label>${rotulo}</label><textarea name="${campo}">${esc(pessoa[campo])}</textarea></div>`
+            : `<div><label>${rotulo}</label><input name="${campo}" type="${tipo}" value="${esc(pessoa[campo])}"></div>`).join("")}
+        </div>
+        <button type="submit">Salvar ${esc(pessoa.nome)}</button>
+        <span class="muted salvo"></span>
+      </form>`).join("");
+
+    document.querySelectorAll("form.pessoa").forEach((form) => {
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const btn = form.querySelector("button"); btn.disabled = true;
+        const valores = { atualizado_em: new Date().toISOString() };
+        CAMPOS.forEach(([campo]) => { valores[campo] = form.elements[campo].value || null; });
+        const { error } = await db.from("pessoas_cuidadas").update(valores).eq("id", form.dataset.id);
+        btn.disabled = false;
+        form.querySelector(".salvo").textContent = error ? "Erro: " + error.message : "Salvo ✓";
+      });
+    });
+  }
+
+  $("form-login").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); erro("erro-login", ""); $("btn-entrar").disabled = true;
+    const { error } = await db.auth.signInWithPassword({ email: $("email").value.trim(), password: $("senha").value });
+    $("btn-entrar").disabled = false;
+    if (error) erro("erro-login", "Não entrou: confira e-mail e senha. (" + error.message + ")");
+    else carregar();
+  });
+
+  $("btn-sair").addEventListener("click", async () => { await db.auth.signOut(); carregar(); });
+
+  $("btn-criar").addEventListener("click", async () => {
+    $("btn-criar").disabled = true;
+    const { error } = await db.from("pessoas_cuidadas").insert([
+      { nome: "Leila", observacoes: "Mãe de Leonardo; 74 anos em dezembro de 2026.", criado_por: perfil?.id },
+      { nome: "Marcela", observacoes: "Cadeirante; 37 anos em dezembro de 2026.", criado_por: perfil?.id },
+    ]);
+    $("btn-criar").disabled = false;
+    if (error) erro("erro-app", "Não consegui criar: " + error.message); else carregar();
+  });
+
+  db.auth.onAuthStateChange(() => carregar());
+  carregar();
+}
+</script>
+</body>
+</html>
